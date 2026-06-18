@@ -51,5 +51,10 @@ env/
 ENV/
 .env
 
+# 测试和覆盖率
+.coverage
+.pytest_cache/
+htmlcov/
+
 # 数据文件
 weight_data.json

@@ -1,14 +1,22 @@
-"""命令行界面模块。"""
+"""命令行界面模块。
+
+提供体重记录管理、统计分析和智能体交互的命令行接口。
+"""
 
 import click
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from datetime import datetime
+from typing import Optional
 
 from .data import DataStore
 from .models import WeightRecord
 from .analysis import WeightAnalyzer
+from .llm import LLMClient
+from .dialog import DialogManager
+from .memory import MemoryManager
+from .habit import HabitIntegrator
 
 # 创建 Rich 控制台实例
 console = Console()
@@ -154,7 +162,8 @@ def stats(days: int) -> None:
     # 显示统计信息
     console.print(Panel(
         f"[bold]总记录数：{len(records)}[/bold]\n"
-        f"日期范围：{records[0].date.strftime('%Y-%m-%d')} 至 {records[-1].date.strftime('%Y-%m-%d')}",
+        f"日期范围：{records[0].date.strftime('%Y-%m-%d')}"
+        f" 至 {records[-1].date.strftime('%Y-%m-%d')}",
         title="基本信息",
         border_style="blue"
     ))
@@ -253,6 +262,229 @@ def chart() -> None:
             date_labels += record.date.strftime("%m-%d")
             date_labels += " " * (3 - len(record.date.strftime("%m-%d")))
     console.print(date_labels)
+
+
+@cli.command()
+def chat() -> None:
+    """启动智能体交互式对话。
+
+    与体重分析智能体进行对话，获取分析和建议。
+    输入 'quit' 或 'exit' 退出对话。
+
+    示例：
+        weight-analysis chat
+    """
+    llm_client = LLMClient()
+    dialog_manager = DialogManager(llm_client=llm_client)
+
+    # 开始新会话
+    session_id = dialog_manager.start_session()
+
+    console.print(Panel(
+        "[bold]体重分析智能体[/bold]\n\n"
+        "你好！我是体重分析智能体，可以帮助你分析体重变化、\n"
+        "提供健康建议。请输入你的问题，输入 'quit' 退出。",
+        border_style="green"
+    ))
+
+    while True:
+        try:
+            # 获取用户输入
+            user_input = console.input("[bold cyan]你: [/bold cyan]")
+
+            # 检查退出命令
+            if user_input.lower() in ("quit", "exit", "退出"):
+                dialog_manager.end_session(session_id)
+                console.print("[yellow]对话已结束。[/yellow]")
+                break
+
+            # 跳过空输入
+            if not user_input.strip():
+                continue
+
+            # 处理消息
+            with console.status("[bold green]思考中..."):
+                response = dialog_manager.process_message(
+                    session_id, user_input
+                )
+
+            # 显示回复
+            console.print(f"\n[bold green]智能体:[/bold green] {response}\n")
+
+        except KeyboardInterrupt:
+            dialog_manager.end_session(session_id)
+            console.print("\n[yellow]对话已结束。[/yellow]")
+            break
+        except ValueError as e:
+            console.print(f"[red]错误：{e}[/red]")
+            break
+
+
+@cli.command()
+@click.option(
+    "--days", "-d", type=int, default=30, help="分析最近N天的数据"
+)
+def analyze(days: int) -> None:
+    """获取智能分析建议。
+
+    基于体重数据进行智能分析，生成个性化建议。
+
+    示例：
+        weight-analysis analyze
+        weight-analysis analyze -d 60
+    """
+    store = DataStore()
+    records = store.get_all_records()
+
+    if not records:
+        console.print("[yellow]没有找到体重记录。请先添加数据。[/yellow]")
+        return
+
+    # 筛选指定时间段的记录
+    from datetime import timedelta
+
+    cutoff_date = datetime.now() - timedelta(days=days)
+    recent_records = [r for r in records if r.date >= cutoff_date]
+
+    if not recent_records:
+        console.print(f"[yellow]最近{days}天内没有体重记录。[/yellow]")
+        return
+
+    # 创建 LLM 客户端并分析
+    llm_client = LLMClient()
+
+    console.print(Panel(
+        f"[bold]智能分析报告[/bold]\n"
+        f"分析范围: 最近 {days} 天 ({len(recent_records)} 条记录)",
+        border_style="blue"
+    ))
+
+    # 趋势分析
+    with console.status("[bold green]正在分析体重趋势..."):
+        trend_analysis = llm_client.analyze_weight_trend(recent_records)
+
+    console.print("\n[bold]趋势分析:[/bold]")
+    console.print(trend_analysis)
+
+    # 生成建议
+    with console.status("[bold green]正在生成建议..."):
+        suggestions = llm_client.generate_suggestion(
+            trend_analysis,
+            context=f"用户有 {len(records)} 条历史体重记录",
+        )
+
+    console.print("\n[bold]个性化建议:[/bold]")
+    console.print(suggestions)
+
+
+@cli.command()
+def habits() -> None:
+    """查看习惯分析。
+
+    分析习惯事件与体重变化的关联，显示习惯统计。
+
+    示例：
+        weight-analysis habits
+    """
+    store = DataStore()
+    memory_manager = MemoryManager()
+    integrator = HabitIntegrator(memory_manager, store)
+
+    # 显示习惯统计
+    habit_stats = memory_manager.analyze_habits()
+
+    console.print(Panel(
+        "[bold]习惯分析报告[/bold]",
+        border_style="blue"
+    ))
+
+    if habit_stats.get("status"):
+        console.print(f"[yellow]{habit_stats['status']}[/yellow]")
+    else:
+        console.print(f"总事件数: {habit_stats.get('total_events', 0)}")
+        console.print(f"活跃天数: {habit_stats.get('active_days', 0)}")
+
+        # 显示各类型事件统计
+        for key, value in habit_stats.items():
+            if key.endswith("_count"):
+                event_type = key.replace("_count", "")
+                console.print(f"  {event_type}: {value} 条")
+
+    # 显示关联分析
+    correlation = integrator.analyze_correlation()
+    console.print("\n[bold]关联分析:[/bold]")
+    if correlation.get("status"):
+        console.print(f"  {correlation['status']}")
+    else:
+        console.print(
+            f"  重叠日期数: {correlation.get('common_dates', 0)}"
+        )
+        for key, value in correlation.items():
+            if key.startswith("habit_"):
+                habit_type = key.replace("habit_", "")
+                console.print(f"  {habit_type}: {value} 次")
+
+    # 显示建议
+    recommendations = integrator.get_recommendations()
+    console.print("\n[bold]建议:[/bold]")
+    for i, rec in enumerate(recommendations, 1):
+        console.print(f"  {i}. {rec}")
+
+
+@cli.command()
+@click.option(
+    "--limit", "-l", type=int, default=20, help="显示事件数量限制"
+)
+@click.option("--type", "-t", "event_type", type=str, help="按事件类型过滤")
+def memory(limit: int, event_type: Optional[str]) -> None:
+    """查看记忆历史。
+
+    显示最近记录的事件历史。
+
+    示例：
+        weight-analysis memory
+        weight-analysis memory -l 10
+        weight-analysis memory -t exercise
+    """
+    memory_manager = MemoryManager()
+
+    console.print(Panel(
+        "[bold]记忆历史[/bold]",
+        border_style="blue"
+    ))
+
+    # 获取事件列表
+    events = memory_manager.get_recent_events(
+        limit=limit, event_type=event_type
+    )
+
+    if not events:
+        console.print("[yellow]暂无事件记录。[/yellow]")
+        return
+
+    # 创建表格
+    table = Table(title=f"最近 {len(events)} 条事件")
+    table.add_column("时间", style="magenta")
+    table.add_column("类型", style="cyan")
+    table.add_column("内容", style="green")
+
+    for event in events:
+        table.add_row(
+            event.timestamp.strftime("%Y-%m-%d %H:%M"),
+            event.event_type,
+            event.content,
+        )
+
+    console.print(table)
+
+    # 显示模式分析
+    patterns = memory_manager.get_patterns()
+    if patterns:
+        console.print("\n[bold]事件模式:[/bold]")
+        for pattern in patterns:
+            console.print(
+                f"  {pattern['type']}: {pattern['description']}"
+            )
 
 
 def main() -> None:

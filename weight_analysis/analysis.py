@@ -1,6 +1,6 @@
 """体重分析模块。"""
 
-from datetime import datetime, date, timedelta
+from datetime import date, timedelta
 from typing import List, Dict
 from collections import defaultdict
 

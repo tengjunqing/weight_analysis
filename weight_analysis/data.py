@@ -42,7 +42,9 @@ class DataStore:
             serializable_record = record.copy()
             serializable_record["id"] = str(serializable_record["id"])
             serializable_record["date"] = serializable_record["date"].isoformat()
-            serializable_record["created_at"] = serializable_record["created_at"].isoformat()
+            serializable_record["created_at"] = (
+                serializable_record["created_at"].isoformat()
+            )
             serializable_data.append(serializable_record)
 
         with open(self.data_file, "w", encoding="utf-8") as f:

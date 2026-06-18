@@ -1,9 +1,7 @@
 """数据存储测试。"""
 
-import pytest
 import tempfile
 import os
-from pathlib import Path
 from datetime import datetime
 
 from weight_analysis.data import DataStore
