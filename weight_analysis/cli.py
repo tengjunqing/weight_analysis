@@ -378,6 +378,29 @@ def analyze(days: int) -> None:
 
 
 @cli.command()
+def gui() -> None:
+    """启动桌面 GUI 程序。
+
+    打开图形界面进行数据查看、图表展示和数据录入。
+
+    示例：
+        weight-analysis gui
+    """
+    try:
+        from .gui import WeightGUI
+        app = WeightGUI()
+        app.run()
+    except ImportError as e:
+        console.print(f"[red]启动 GUI 失败: {e}[/red]")
+        console.print(
+            "[yellow]请确保已安装 matplotlib: "
+            "pip install matplotlib[/yellow]"
+        )
+    except Exception as e:
+        console.print(f"[red]GUI 程序错误: {e}[/red]")
+
+
+@cli.command()
 def habits() -> None:
     """查看习惯分析。
 
